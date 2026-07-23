@@ -1,0 +1,706 @@
+{
+  "name": "AI Research Paper Analyzer",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "AI Research Paper Analyzer",
+        "formDescription": "Provide a paper as a PDF upload, a link to a PDF, or pasted text. A multi-agent system will analyze, summarize, extract citations, and derive key insights.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "PaperPDF",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".pdf"
+            },
+            {
+              "fieldLabel": "PaperURL",
+              "placeholder": "https://arxiv.org/pdf/1706.03762.pdf"
+            },
+            {
+              "fieldLabel": "PaperText",
+              "fieldType": "textarea",
+              "placeholder": "Or paste the full paper text here..."
+            }
+          ]
+        },
+        "responseMode": "lastNode",
+        "options": {
+          "buttonLabel": "Analyze Paper",
+          "path": "research-paper-analyzer"
+        }
+      },
+      "id": "bfdf46e9-1d65-41eb-a59f-40119bdc3295",
+      "name": "Submit Research Paper",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        192
+      ],
+      "webhookId": "2c7fa027-157d-43b4-af9b-fa16c100fc35"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const j = $json;\nconst bin = $binary || {};\nconst text = (j.PaperText || '').toString().trim();\nconst url = (j.PaperURL || '').toString().trim();\nconst hasPdf = !!bin.PaperPDF;\nlet mode = hasPdf ? 'pdf' : (url ? 'url' : (text ? 'text' : 'none'));\nreturn { json: { mode: mode, PaperText: text, PaperURL: url }, binary: bin };"
+      },
+      "id": "a1029fc7-44c9-45e7-9573-a0636f536e85",
+      "name": "Detect Input Mode",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ $json.mode === 'pdf' ? 0 : ($json.mode === 'url' ? 1 : 2) }}"
+      },
+      "id": "952ea5c4-6f51-4ab7-bf7a-ae13c36e4eac",
+      "name": "Route by Input Type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        448,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "PaperPDF",
+        "options": {
+          "joinPages": true
+        }
+      },
+      "id": "af7e1a85-8bf2-4238-9336-ea95d1bc8000",
+      "name": "Extract Uploaded PDF",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        896,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { paper_text: (($json.text || $json.data) || '').toString() } }];"
+      },
+      "id": "b677fc38-5b26-4381-a508-2f5dbe16f576",
+      "name": "Normalize Uploaded Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "9891adee-0a77-40c2-be8d-c301b109dee4",
+      "name": "Paper Ready",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1344,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.PaperURL }}",
+        "options": {
+          "redirect": {
+            "redirect": {}
+          },
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "id": "8a39c50e-ffad-4298-94c7-dec3ea2c8411",
+      "name": "Download PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        672,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {
+          "joinPages": true
+        }
+      },
+      "id": "808e43db-5d5b-487f-ad3e-db7d40a2b7c4",
+      "name": "Extract URL PDF",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        896,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { paper_text: (($json.text || $json.data) || '').toString() } }];"
+      },
+      "id": "85f5aa09-c70e-4286-9497-0e29671267a4",
+      "name": "Normalize URL Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "pt",
+              "name": "paper_text",
+              "value": "={{ $json.PaperText }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c242a712-354e-42fa-8319-1410c1d9bf55",
+      "name": "Use Pasted Text",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1120,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Zj3KvsMFwMfq9Atk",
+          "cachedResultName": "Research Sub-Agent QC Pipeline"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "agent_name": "Paper Analyzer",
+            "agent_instructions": "Extract and organize the core scientific substance of the paper.\nProduce these clearly-labelled markdown subsections:\n### Research Problem & Hypothesis\n### Methodology (data, models, experimental setup)\n### Experiments Conducted\n### Key Findings & Results (include reported metrics/numbers exactly as stated)\n### Limitations noted by the authors\nBe precise and faithful to the source. Do not invent results.",
+            "paper_text": "={{ $('Paper Ready').item.json.paper_text }}",
+            "threshold": 7
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "agent_name",
+              "displayName": "agent_name",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "agent_instructions",
+              "displayName": "agent_instructions",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "paper_text",
+              "displayName": "paper_text",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "threshold",
+              "displayName": "threshold",
+              "type": "number",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "f15ff23d-65a7-4c84-bf1a-b4061848799e",
+      "name": "Paper Analyzer",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1568,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Zj3KvsMFwMfq9Atk",
+          "cachedResultName": "Research Sub-Agent QC Pipeline"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "agent_name": "Summary Generator",
+            "agent_instructions": "Write a single executive summary of the paper of 150-200 words.\nIt must clearly cover: (1) the problem addressed, (2) the approach/method taken,\nand (3) the main results/outcomes.\nWrite in plain, accessible prose for a technical but non-specialist reader.\nOutput only the summary paragraph (no headers, no bullet lists).",
+            "paper_text": "={{ $('Paper Ready').item.json.paper_text }}",
+            "threshold": 7
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "agent_name",
+              "displayName": "agent_name",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "agent_instructions",
+              "displayName": "agent_instructions",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "paper_text",
+              "displayName": "paper_text",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "threshold",
+              "displayName": "threshold",
+              "type": "number",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "ece54bb6-69e7-4f8c-978d-e0f6dd424d59",
+      "name": "Summary Generator",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1792,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Zj3KvsMFwMfq9Atk",
+          "cachedResultName": "Research Sub-Agent QC Pipeline"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "agent_name": "Citation Extractor",
+            "paper_text": "={{ $('Paper Ready').item.json.paper_text }}",
+            "threshold": 7,
+            "agent_instructions": "Identify and organize every citation, reference, and key paper mentioned in the source.  Produce a markdown list. For each entry include, when available: - Authors - Title - Venue/Journal - Year  Group them under two headings:  ### Referenced Works (Full Reference List)  ### Key Influential Papers (the most important works the paper builds on)  Only list references actually present in the text. If the reference section is not present, extract inline citations and state that the full reference list was not provided."
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "agent_name",
+              "displayName": "agent_name",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "agent_instructions",
+              "displayName": "agent_instructions",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "paper_text",
+              "displayName": "paper_text",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "threshold",
+              "displayName": "threshold",
+              "type": "number",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "49b35848-2b9b-4e2f-a98c-9020d58cb88a",
+      "name": "Citation Extractor",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        2016,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Zj3KvsMFwMfq9Atk",
+          "cachedResultName": "Research Sub-Agent QC Pipeline"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "agent_name": "Key Insights",
+            "agent_instructions": "Generate actionable takeaways and practical implications from the paper.\nProduce these markdown subsections:\n### Key Insights (the most important conceptual takeaways)\n### Practical Implications (how this could be applied)\n### Who Should Care & Why\nFocus on usefulness. Ground every point in the paper content.",
+            "paper_text": "={{ $('Paper Ready').item.json.paper_text }}",
+            "threshold": 7
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "agent_name",
+              "displayName": "agent_name",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "agent_instructions",
+              "displayName": "agent_instructions",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "paper_text",
+              "displayName": "paper_text",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "threshold",
+              "displayName": "threshold",
+              "type": "number",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "65db1851-9fb1-4669-bc62-7ea186a7dc24",
+      "name": "Key Insights",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        2240,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const LF = String.fromCharCode(10);\nconst analyzer = $('Paper Analyzer').first().json || {};\nconst summary = $('Summary Generator').first().json || {};\nconst citations = $('Citation Extractor').first().json || {};\nconst insights = $('Key Insights').first().json || {};\n\nfunction section(title, r) {\n  const content = (r.content || '(no output produced)').toString();\n  const score = r.score != null ? r.score : \"n/a\";\n  const iters = r.iterations != null ? r.iterations : \"n/a\";\n  const approved = r.approved ? \"PASSED\" : \"BEST EFFORT (below threshold)\";\n  return [\n    '## ' + title,\n    '> QC: score ' + score + '/10 · attempts ' + iters + ' · ' + approved,\n    '',\n    content,\n    '',\n  ].join(LF);\n}\n\nconst parts = [\n  '# Research Brief',\n  '',\n  '_Generated by a multi-agent analysis pipeline (Paper Analyzer, Summary Generator, Citation Extractor, Key Insights) with automated QC review._',\n  '',\n  section('Executive Summary', summary),\n  section('Paper Analysis', analyzer),\n  section('Citations & References', citations),\n  section('Key Insights & Takeaways', insights),\n];\nconst brief = parts.join(LF);\n\n// Simple HTML wrapper for the form completion page.\nconst esc = brief.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst brief_html = '<div style=\"max-width:820px;margin:0 auto;text-align:left;font-family:system-ui,sans-serif\"><pre style=\"white-space:pre-wrap;word-wrap:break-word;font-family:inherit;line-height:1.5\">' + esc + '</pre></div>';\n\nreturn [{ json: {\n  brief: brief,\n  brief_html: brief_html,\n  scores: {\n    analyzer: analyzer.score, summary: summary.score,\n    citations: citations.score, insights: insights.score,\n  },\n} }];"
+      },
+      "id": "25d9ddbe-0e10-4311-9bfb-5f6c97822efb",
+      "name": "Combine Research Brief",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "showText",
+        "responseText": "={{ $json.brief_html }}"
+      },
+      "id": "f59c10b2-c290-40d7-8365-0048e6b4e59e",
+      "name": "Show Research Brief",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        2688,
+        192
+      ],
+      "webhookId": "9bfb1406-77c9-413b-9e96-28a1c1829c51"
+    },
+    {
+      "parameters": {
+        "content": "## Boss Agent (Orchestrator)\nReceives the paper, normalizes PDF/URL/text to plain text, then delegates sequentially to each specialized sub-agent and assembles the final brief.",
+        "height": 200,
+        "width": 300
+      },
+      "id": "f34f1470-7c59-4f5f-a29c-97ddf6e7f884",
+      "name": "Sticky Note f34f1470",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -48,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Sub-Agents + Review\nEach delegation calls the reusable QC Pipeline sub-workflow: a specialized agent produces output, a Review agent scores it 1-10 against the source, and it retries up to 2x if the score is below 7.",
+        "height": 200,
+        "width": 300
+      },
+      "id": "8b54d77f-eb9a-4dae-937c-c1a90eecad4d",
+      "name": "Sticky Note 8b54d77f",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -48,
+        -48
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Submit Research Paper": {
+      "main": [
+        [
+          {
+            "node": "Detect Input Mode",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detect Input Mode": {
+      "main": [
+        [
+          {
+            "node": "Route by Input Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Input Type": {
+      "main": [
+        [
+          {
+            "node": "Extract Uploaded PDF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Download PDF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Use Pasted Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Uploaded PDF": {
+      "main": [
+        [
+          {
+            "node": "Normalize Uploaded Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Uploaded Text": {
+      "main": [
+        [
+          {
+            "node": "Paper Ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Paper Ready": {
+      "main": [
+        [
+          {
+            "node": "Paper Analyzer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download PDF": {
+      "main": [
+        [
+          {
+            "node": "Extract URL PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract URL PDF": {
+      "main": [
+        [
+          {
+            "node": "Normalize URL Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize URL Text": {
+      "main": [
+        [
+          {
+            "node": "Paper Ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use Pasted Text": {
+      "main": [
+        [
+          {
+            "node": "Paper Ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Paper Analyzer": {
+      "main": [
+        [
+          {
+            "node": "Summary Generator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summary Generator": {
+      "main": [
+        [
+          {
+            "node": "Citation Extractor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Citation Extractor": {
+      "main": [
+        [
+          {
+            "node": "Key Insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Key Insights": {
+      "main": [
+        [
+          {
+            "node": "Combine Research Brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine Research Brief": {
+      "main": [
+        [
+          {
+            "node": "Show Research Brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "42db6324-b324-49f2-936f-4a840ccbad08",
+  "meta": {
+    "instanceId": "fe3b8e05740040d7026681a3631d20f24f60fb45ae29726b9e735a3e25e95d6c"
+  },
+  "nodeGroups": [],
+  "id": "Y1NgxYwKwkSjmEKo",
+  "tags": []
+}

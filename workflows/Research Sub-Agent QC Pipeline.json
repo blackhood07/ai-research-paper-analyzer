@@ -1,0 +1,746 @@
+{
+  "name": "Research Sub-Agent QC Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "agent_name"
+            },
+            {
+              "name": "agent_instructions"
+            },
+            {
+              "name": "paper_text"
+            },
+            {
+              "name": "threshold",
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "id": "76c908bb-2b98-4748-b5f1-3b404d855df2",
+      "name": "When Executed by Boss",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const t = $json;\nconst raw = (t.paper_text || '').toString();\n// Manage context window: cap very long papers to a safe size.\nconst MAX = 48000;\nconst paper_text = raw.length > MAX ? raw.slice(0, MAX) : raw;\nconst threshold = Number(t.threshold) > 0 ? Number(t.threshold) : 7;\nreturn [{ json: {\n  agent_name: (t.agent_name || 'Agent').toString(),\n  agent_instructions: (t.agent_instructions || '').toString(),\n  paper_text: paper_text,\n  threshold: threshold,\n} }];"
+      },
+      "id": "84a0790e-5482-4bdd-b0d4-f779586b39f5",
+      "name": "Prep Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a specialized research paper analysis agent working inside a multi-agent pipeline.\n\nTASK INSTRUCTIONS:\n{{ $json.agent_instructions }}\n\nProduce a clear, well-structured markdown section that fulfils your task.\nUse ONLY information present in the paper. Never invent citations, numbers, or findings.\nIf something is not stated in the paper, say so explicitly.\n\nPAPER TEXT:\n{{ $json.paper_text }}",
+        "batching": {}
+      },
+      "id": "317a24c3-98dc-4e06-be0c-f32b1cb9fba9",
+      "name": "Agent - Attempt 1",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        448,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini",
+          "cachedResultName": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {
+          "timeout": 120000,
+          "maxRetries": 2
+        }
+      },
+      "id": "c8fd07fd-8f3e-4d2e-8a4d-5331e730f389",
+      "name": "Model (Agent 1)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        528,
+        336
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": null,
+          "name": "n8n Connect",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a strict quality-control reviewer for a research paper analysis pipeline.\n\nEvaluate the AGENT OUTPUT below against the SOURCE PAPER for:\n- Accuracy: does it match the source with no hallucinations?\n- Completeness: does it fully cover the agent task?\n- Clarity: is it clear and well-organized?\n\nReturn a quality score from 1 (poor) to 10 (excellent), specific actionable feedback,\nand whether the output faithfully matches the source paper.\n\nAGENT TASK:\n{{ $('Prep Input').item.json.agent_instructions }}\n\nSOURCE PAPER:\n{{ $('Prep Input').item.json.paper_text }}\n\nAGENT OUTPUT TO REVIEW:\n{{ $('Agent - Attempt 1').item.json.text }}",
+        "hasOutputParser": true,
+        "batching": {}
+      },
+      "id": "877bd73b-bb9c-45eb-8476-acee09fa44a0",
+      "name": "Review - Attempt 1",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        800,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini",
+          "cachedResultName": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {
+          "timeout": 120000,
+          "maxRetries": 2
+        }
+      },
+      "id": "4a735ed0-e428-4df2-8199-157d29a92ed6",
+      "name": "Model (Review 1)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        816,
+        336
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": null,
+          "name": "n8n Connect",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\"score\":8,\"feedback\":\"The section is accurate but omits the evaluation dataset.\",\"matches_source\":true}"
+      },
+      "id": "1dab2579-7f0a-4b04-95af-3392c6d52849",
+      "name": "Parser (Review 1)",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        944,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const prep = $('Prep Input').first().json;\nconst agent = $('Agent - Attempt 1').first().json;\nconst review = $('Review - Attempt 1').first().json;\nconst content = (agent.text || '').toString();\nconst parsed = review.output || {};\nconst score = Number(parsed.score) || 0;\nconst threshold = Number(prep.threshold) || 7;\nreturn [{ json: {\n  agent_name: prep.agent_name,\n  agent_instructions: prep.agent_instructions,\n  paper_text: prep.paper_text,\n  threshold: threshold,\n  content: content,\n  feedback: (parsed.feedback || '').toString(),\n  matches_source: parsed.matches_source === true,\n  score: score,\n  iterations: 1,\n  approved: score >= threshold,\n} }];"
+      },
+      "id": "a60bf7bb-8efe-43a2-bb05-5f354cf7086a",
+      "name": "Evaluate - Attempt 1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1152,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "score-check",
+              "leftValue": "={{ $json.score }}",
+              "rightValue": "={{ $json.threshold }}",
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "2298dda3-efe8-43e3-8340-e97d7274d1f4",
+      "name": "Approved? (1)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1376,
+        112
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "51a6faff-8e80-4f96-9cb4-148160f061e9",
+      "name": "Return Result",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3680,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a specialized research paper analysis agent. Your previous attempt did not pass quality review.\n\nTASK INSTRUCTIONS:\n{{ $json.agent_instructions }}\n\nREVIEWER FEEDBACK TO ADDRESS:\n{{ $json.feedback }}\n\nYOUR PREVIOUS ATTEMPT:\n{{ $json.content }}\n\nProduce an improved markdown section that directly addresses the feedback.\nUse ONLY information present in the paper. Never invent citations, numbers, or findings.\n\nPAPER TEXT:\n{{ $json.paper_text }}",
+        "batching": {}
+      },
+      "id": "b757c363-33b5-4614-a174-639e95bc5e09",
+      "name": "Agent - Attempt 2",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        1600,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini",
+          "cachedResultName": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {
+          "timeout": 120000,
+          "maxRetries": 2
+        }
+      },
+      "id": "f978fcb0-7d6d-4062-8637-1a83d423b345",
+      "name": "Model (Agent 2)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        1680,
+        448
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": null,
+          "name": "n8n Connect",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a strict quality-control reviewer for a research paper analysis pipeline.\n\nEvaluate the AGENT OUTPUT below against the SOURCE PAPER for:\n- Accuracy: does it match the source with no hallucinations?\n- Completeness: does it fully cover the agent task?\n- Clarity: is it clear and well-organized?\n\nReturn a quality score from 1 (poor) to 10 (excellent), specific actionable feedback,\nand whether the output faithfully matches the source paper.\n\nAGENT TASK:\n{{ $('Prep Input').item.json.agent_instructions }}\n\nSOURCE PAPER:\n{{ $('Prep Input').item.json.paper_text }}\n\nAGENT OUTPUT TO REVIEW:\n{{ $('Agent - Attempt 2').item.json.text }}",
+        "hasOutputParser": true,
+        "batching": {}
+      },
+      "id": "8ec07701-19bd-4aaa-8a45-ffb4aa4fceb5",
+      "name": "Review - Attempt 2",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        1952,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini",
+          "cachedResultName": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {
+          "timeout": 120000,
+          "maxRetries": 2
+        }
+      },
+      "id": "ac0366c1-7c82-44ac-b2d4-595c181ef78f",
+      "name": "Model (Review 2)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        1968,
+        448
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": null,
+          "name": "n8n Connect",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\"score\":8,\"feedback\":\"The section is accurate but omits the evaluation dataset.\",\"matches_source\":true}"
+      },
+      "id": "15b50080-04c1-48ff-9a39-c8a9a1d13a38",
+      "name": "Parser (Review 2)",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        2096,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const prep = $('Prep Input').first().json;\nconst agent = $('Agent - Attempt 2').first().json;\nconst review = $('Review - Attempt 2').first().json;\nconst content = (agent.text || '').toString();\nconst parsed = review.output || {};\nconst score = Number(parsed.score) || 0;\nconst threshold = Number(prep.threshold) || 7;\nreturn [{ json: {\n  agent_name: prep.agent_name,\n  agent_instructions: prep.agent_instructions,\n  paper_text: prep.paper_text,\n  threshold: threshold,\n  content: content,\n  feedback: (parsed.feedback || '').toString(),\n  matches_source: parsed.matches_source === true,\n  score: score,\n  iterations: 2,\n  approved: score >= threshold,\n} }];"
+      },
+      "id": "83a4117a-0f85-4d40-ae1b-f6c4e3aed6bd",
+      "name": "Evaluate - Attempt 2",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2304,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "score-check",
+              "leftValue": "={{ $json.score }}",
+              "rightValue": "={{ $json.threshold }}",
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "49a61a69-4660-4193-8aae-a012c9d2db21",
+      "name": "Approved? (2)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2528,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a specialized research paper analysis agent. Your previous attempt did not pass quality review.\n\nTASK INSTRUCTIONS:\n{{ $json.agent_instructions }}\n\nREVIEWER FEEDBACK TO ADDRESS:\n{{ $json.feedback }}\n\nYOUR PREVIOUS ATTEMPT:\n{{ $json.content }}\n\nProduce an improved markdown section that directly addresses the feedback.\nUse ONLY information present in the paper. Never invent citations, numbers, or findings.\n\nPAPER TEXT:\n{{ $json.paper_text }}",
+        "batching": {}
+      },
+      "id": "24470ac6-cbfd-4d84-8f73-86b525449331",
+      "name": "Agent - Attempt 3",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        2752,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini",
+          "cachedResultName": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {
+          "timeout": 120000,
+          "maxRetries": 2
+        }
+      },
+      "id": "aaf47fbb-f0be-4ce1-b639-f7ae88cc3456",
+      "name": "Model (Agent 3)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        2832,
+        576
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": null,
+          "name": "n8n Connect",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a strict quality-control reviewer for a research paper analysis pipeline.\n\nEvaluate the AGENT OUTPUT below against the SOURCE PAPER for:\n- Accuracy: does it match the source with no hallucinations?\n- Completeness: does it fully cover the agent task?\n- Clarity: is it clear and well-organized?\n\nReturn a quality score from 1 (poor) to 10 (excellent), specific actionable feedback,\nand whether the output faithfully matches the source paper.\n\nAGENT TASK:\n{{ $('Prep Input').item.json.agent_instructions }}\n\nSOURCE PAPER:\n{{ $('Prep Input').item.json.paper_text }}\n\nAGENT OUTPUT TO REVIEW:\n{{ $('Agent - Attempt 3').item.json.text }}",
+        "hasOutputParser": true,
+        "batching": {}
+      },
+      "id": "cc260bec-64cf-4659-a9e1-e1bc11f99ccc",
+      "name": "Review - Attempt 3",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        3104,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini",
+          "cachedResultName": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {
+          "timeout": 120000,
+          "maxRetries": 2
+        }
+      },
+      "id": "0244d3dc-e861-4c95-aae0-7f00ac6a0bb3",
+      "name": "Model (Review 3)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        3120,
+        576
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": null,
+          "name": "n8n Connect",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\"score\":8,\"feedback\":\"The section is accurate but omits the evaluation dataset.\",\"matches_source\":true}"
+      },
+      "id": "0bb3c4a7-ddb8-458d-89c3-a051848a649c",
+      "name": "Parser (Review 3)",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        3248,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const prep = $('Prep Input').first().json;\nconst agent = $('Agent - Attempt 3').first().json;\nconst review = $('Review - Attempt 3').first().json;\nconst content = (agent.text || '').toString();\nconst parsed = review.output || {};\nconst score = Number(parsed.score) || 0;\nconst threshold = Number(prep.threshold) || 7;\nreturn [{ json: {\n  agent_name: prep.agent_name,\n  agent_instructions: prep.agent_instructions,\n  paper_text: prep.paper_text,\n  threshold: threshold,\n  content: content,\n  feedback: (parsed.feedback || '').toString(),\n  matches_source: parsed.matches_source === true,\n  score: score,\n  iterations: 3,\n  approved: score >= threshold,\n} }];"
+      },
+      "id": "14a7d335-b667-4a3d-bbf2-d5602128b34d",
+      "name": "Evaluate - Attempt 3",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3456,
+        352
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Boss": {
+      "main": [
+        [
+          {
+            "node": "Prep Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prep Input": {
+      "main": [
+        [
+          {
+            "node": "Agent - Attempt 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent - Attempt 1": {
+      "main": [
+        [
+          {
+            "node": "Review - Attempt 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Model (Agent 1)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agent - Attempt 1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review - Attempt 1": {
+      "main": [
+        [
+          {
+            "node": "Evaluate - Attempt 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Model (Review 1)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Review - Attempt 1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parser (Review 1)": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Review - Attempt 1",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate - Attempt 1": {
+      "main": [
+        [
+          {
+            "node": "Approved? (1)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved? (1)": {
+      "main": [
+        [
+          {
+            "node": "Return Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent - Attempt 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent - Attempt 2": {
+      "main": [
+        [
+          {
+            "node": "Review - Attempt 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Model (Agent 2)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agent - Attempt 2",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review - Attempt 2": {
+      "main": [
+        [
+          {
+            "node": "Evaluate - Attempt 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Model (Review 2)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Review - Attempt 2",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parser (Review 2)": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Review - Attempt 2",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate - Attempt 2": {
+      "main": [
+        [
+          {
+            "node": "Approved? (2)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved? (2)": {
+      "main": [
+        [
+          {
+            "node": "Return Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent - Attempt 3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent - Attempt 3": {
+      "main": [
+        [
+          {
+            "node": "Review - Attempt 3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Model (Agent 3)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agent - Attempt 3",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review - Attempt 3": {
+      "main": [
+        [
+          {
+            "node": "Evaluate - Attempt 3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Model (Review 3)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Review - Attempt 3",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parser (Review 3)": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Review - Attempt 3",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate - Attempt 3": {
+      "main": [
+        [
+          {
+            "node": "Return Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "4955515a-4870-43e4-b0e2-3042c390b849",
+  "meta": {
+    "instanceId": "fe3b8e05740040d7026681a3631d20f24f60fb45ae29726b9e735a3e25e95d6c"
+  },
+  "nodeGroups": [],
+  "id": "Zj3KvsMFwMfq9Atk",
+  "tags": []
+}
